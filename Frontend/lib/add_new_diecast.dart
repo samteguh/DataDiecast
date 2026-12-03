@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'login_page.dart';
 import 'profile_page.dart';
 import 'custom_bottom_nav.dart';
+import 'custom_header.dart';
 
 class AddNewDiecastPage extends StatefulWidget {
   const AddNewDiecastPage({super.key});
@@ -17,24 +18,9 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFEEEEEE), // Background abu-abu terang
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Color(0xFF3F4E88), size: 20),
-          onPressed: () {
-            Navigator.maybePop(context); // Kembali ke halaman sebelumnya
-          },
-        ),
-        title: const Text(
-          'DataDiecast',
-          style: TextStyle(
-            color: Color(0xFF3F4E88),
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-          ),
-        ),
-        centerTitle: true,
+      appBar: const CustomHeader(
+        title: 'DataDiecast',
+        showBackButton: true,
       ),
       body: SingleChildScrollView(
         child: Padding(

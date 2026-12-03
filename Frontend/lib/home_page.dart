@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'add_new_diecast.dart';
 import 'profile_page.dart';
+import 'custom_header.dart';
 import 'custom_bottom_nav.dart';
 
 class HomePage extends StatefulWidget {
@@ -25,27 +26,11 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFEEEEEE), // Warna background disamakan dengan Profile
-      
-      // --- TULISAN DIPINDAH KE SINI ---
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        // Tombol back tidak dimunculkan di Dashboard karena ini halaman utama
-        automaticallyImplyLeading: false, 
-        title: const Text(
-          'DataDiecast',
-          style: TextStyle(
-            color: Color(0xFF3F4E88),
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-          ),
-        ),
-        centerTitle: true,
+      backgroundColor: const Color(0xFFEEEEEE),
+      appBar: const CustomHeader(
+        title: 'DataDiecast',
+        showBackButton: false,
       ),
-      
       body: Column(
         children: [
           // --- FILTER DROPDOWN ---

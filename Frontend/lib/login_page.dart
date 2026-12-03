@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'auth_page.dart';
 import 'home_page.dart';
+import 'signup_page.dart';
 
 class LoginPage extends StatelessWidget {
   const LoginPage({super.key});
@@ -8,81 +8,83 @@ class LoginPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F5F5),
       body: Stack(
         children: [
-          // Dekorasi lingkaran di pojok kiri atas
-          Positioned(
-            top: -50,
-            left: -50,
-            child: _buildCircleDecoration(),
-          ),
-          // Dekorasi lingkaran di pojok kanan bawah
-          Positioned(
-            bottom: -50,
-            right: -50,
-            child: _buildCircleDecoration(),
-          ),
-          // Konten Utama
+          Positioned(top: -50, left: -50, child: _buildCircleDecoration()),
+          Positioned(bottom: -50, right: -50, child: _buildCircleDecoration()),
+          
+          // Form Card
           Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Spacer(),
-                  const Text(
-                    'Welcome to DataDiecast.',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A1A),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 30.0),
+                child: Card(
+                  color: const Color(0xFFF4F4F4),
+                  elevation: 5,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(25.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 30),
+                        
+                        _buildTextField('Username'),
+                        const SizedBox(height: 15),
+                        _buildTextField('Password', obscureText: true),
+                        const SizedBox(height: 30),
+                        
+                        SizedBox(
+                          width: double.infinity,
+                          height: 45,
+                          child: ElevatedButton(
+                            onPressed: () {
+                                Navigator.pushAndRemoveUntil(
+                                  context,
+                                  MaterialPageRoute(builder: (context) => const HomePage()),
+                                  (Route<dynamic> route) => false,
+                                );
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF3F4E88),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            ),
+                            child: const Text('Login'),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 45,
+                          child: OutlinedButton(
+                            onPressed: () {
+                               // Pindah ke Sign Up
+                               Navigator.pushAndRemoveUntil(
+                                context,
+                                MaterialPageRoute(builder: (context) => const SignUpPage()),
+                                (Route<dynamic> route) => false,
+                              );
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.black87,
+                              side: const BorderSide(color: Colors.grey),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            ),
+                            child: const Text('Sign up'),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        const Text(
+                          'Forgot password',
+                          style: TextStyle(color: Colors.blue, fontSize: 12, decoration: TextDecoration.underline),
+                        )
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  // Tombol Login
-                  SizedBox(
-                    width: double.infinity,
-                    height: 45,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(builder: (context) => const SignInPage()),
-                          (Route<dynamic> route) => false,
-                          );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF3F4E88),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                      child: const Text('Login', style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                  const SizedBox(height: 15),
-                  // Tombol Sign Up
-                  SizedBox(
-                    width: double.infinity,
-                    height: 45,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(builder: (context) => const SignUpPage()),
-                          (Route<dynamic> route) => false,
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFD9D9D9),
-                        foregroundColor: Colors.black87,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                      child: const Text('Sign up', style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                  const SizedBox(height: 80), // Jarak dari bawah
-                ],
+                ),
               ),
             ),
           ),
@@ -90,15 +92,32 @@ class LoginPage extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildCircleDecoration() {
-    return Container(
-      width: 200,
-      height: 200,
-      decoration: const BoxDecoration(
-        color: Color(0xFF3F4E88),
-        shape: BoxShape.circle,
+Widget _buildCircleDecoration() {
+  return Container(
+    width: 200,
+    height: 200,
+    decoration: const BoxDecoration(
+      color: Color(0xFF3F4E88),
+      shape: BoxShape.circle,
+    ),
+  );
+}
+
+Widget _buildTextField(String hint, {bool obscureText = false}) {
+  return TextField(
+    obscureText: obscureText,
+    decoration: InputDecoration(
+      labelText: hint,
+      labelStyle: const TextStyle(fontSize: 14, color: Colors.black87),
+      filled: true,
+      fillColor: const Color(0xFFE0E0E0), // Warna abu-abu textfield
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(20),
+        borderSide: BorderSide.none,
       ),
-    );
-  }
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+    ),
+  );
 }

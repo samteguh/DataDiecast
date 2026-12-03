@@ -3,6 +3,8 @@ import 'home_page.dart';
 import 'add_new_diecast.dart';
 import 'login_page.dart';
 import 'custom_bottom_nav.dart';
+import 'custom_header.dart';
+import 'main.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
@@ -11,24 +13,9 @@ class ProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFEEEEEE), // Background abu-abu terang
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Color(0xFF3F4E88), size: 20),
-          onPressed: () {
-            Navigator.maybePop(context); // Kembali ke halaman sebelumnya
-          },
-        ),
-        title: const Text(
-          'DataDiecast',
-          style: TextStyle(
-            color: Color(0xFF3F4E88),
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-          ),
-        ),
-        centerTitle: true,
+      appBar: const CustomHeader(
+        title: 'DataDiecast',
+        showBackButton: true,
       ),
       body: Center(
         child: Padding(
@@ -112,7 +99,7 @@ class ProfilePage extends StatelessWidget {
                         onPressed: () {
                           Navigator.pushAndRemoveUntil(
                             context,
-                            MaterialPageRoute(builder: (context) => const LoginPage()),
+                            MaterialPageRoute(builder: (context) => const MainPage()),
                             (Route<dynamic> route) => false,
                           );
                         },
