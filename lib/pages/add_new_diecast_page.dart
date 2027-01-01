@@ -1,6 +1,9 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/colors.dart';
-import '../utils/app_state.dart';
 import '../widgets/dock_component.dart';
 import 'home_page.dart';
 import 'profile_page.dart';
@@ -18,6 +21,9 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
   final TextEditingController _modelNameController = TextEditingController();
   final TextEditingController _scaleController = TextEditingController();
   int _quantity = 1;
+  bool _isLoading = false;
+  XFile? _selectedImage;
+  final ImagePicker _picker = ImagePicker();
 
   Future<void> _goToProfile() async {
     await Navigator.push(
@@ -28,6 +34,112 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _pickImage() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedImage = picked;
+      });
+    }
+  }
+
+  Future<void> _handleAdd() async {
+    final manufacturer = _manufacturerController.text.trim();
+    final modelName = _modelNameController.text.trim();
+    final scale = _scaleController.text.trim();
+
+    if (manufacturer.isEmpty || modelName.isEmpty || scale.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Manufacturer, Model name, dan Scale wajib diisi'),
+        ),
+      );
+      return;
+    }
+
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sesi login habis, silakan login ulang')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      String? fotoUrl;
+
+      // Upload foto jika user memilih gambar
+      if (_selectedImage != null) {
+        final bytes = await _selectedImage!.readAsBytes();
+        final ext = _selectedImage!.path.split('.').last.toLowerCase();
+        final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        await Supabase.instance.client.storage
+            .from('diecast-images')
+            .uploadBinary(path, bytes);
+
+        fotoUrl = Supabase.instance.client.storage
+            .from('diecast-images')
+            .getPublicUrl(path);
+      }
+
+      // Insert data ke tabel diecasts
+      await Supabase.instance.client.from('diecasts').insert({
+        'user_id': user.id,
+        'manufacturer': manufacturer,
+        'model_name': modelName,
+        'scale': scale,
+        'quantity': _quantity,
+        'foto_url': fotoUrl,
+      });
+
+      if (mounted) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (context) => HomePage(username: widget.username),
+          ),
+          (route) => false,
+        );
+      }
+    } on StorageException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal upload foto: ${e.message}')),
+        );
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menyimpan data: ${e.message}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Terjadi kesalahan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _manufacturerController.dispose();
+    _modelNameController.dispose();
+    _scaleController.dispose();
+    super.dispose();
   }
 
   @override
@@ -98,7 +210,9 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                           controller: _modelNameController,
                         ),
                         const SizedBox(height: 14),
+                        // Bagian pilih foto
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             const SizedBox(
                               width: 90,
@@ -108,18 +222,42 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                               ),
                             ),
                             Expanded(
-                              child: Container(
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: Colors.transparent,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: AppColors.secondary, width: 1),
-                                ),
-                                child: const Center(
-                                  child: Text(
-                                    'Coming soon',
-                                    style: TextStyle(color: AppColors.secondary, fontSize: 12),
+                              child: GestureDetector(
+                                onTap: _isLoading ? null : _pickImage,
+                                child: Container(
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: AppColors.secondary,
+                                      width: 1,
+                                    ),
                                   ),
+                                  child: _selectedImage == null
+                                      ? const Center(
+                                          child: Text(
+                                            'Choose image (optional)',
+                                            style: TextStyle(
+                                              color: AppColors.secondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        )
+                                      : ClipRRect(
+                                          borderRadius: BorderRadius.circular(19),
+                                          child: kIsWeb
+                                              ? Image.network(
+                                                  _selectedImage!.path,
+                                                  fit: BoxFit.cover,
+                                                  width: double.infinity,
+                                                )
+                                              : Image.file(
+                                                  File(_selectedImage!.path),
+                                                  fit: BoxFit.cover,
+                                                  width: double.infinity,
+                                                ),
+                                        ),
                                 ),
                               ),
                             ),
@@ -152,13 +290,15 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     GestureDetector(
-                                      onTap: () {
-                                        if (_quantity > 1) {
-                                          setState(() {
-                                            _quantity--;
-                                          });
-                                        }
-                                      },
+                                      onTap: _isLoading
+                                          ? null
+                                          : () {
+                                              if (_quantity > 1) {
+                                                setState(() {
+                                                  _quantity--;
+                                                });
+                                              }
+                                            },
                                       child: Icon(
                                         Icons.remove_circle_outline,
                                         color: _quantity > 1
@@ -175,11 +315,13 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                                       ),
                                     ),
                                     GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          _quantity++;
-                                        });
-                                      },
+                                      onTap: _isLoading
+                                          ? null
+                                          : () {
+                                              setState(() {
+                                                _quantity++;
+                                              });
+                                            },
                                       child: const Icon(
                                         Icons.add_circle_outline,
                                         color: Colors.black87,
@@ -201,12 +343,17 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                                 child: OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white,
-                                    side: const BorderSide(color: AppColors.secondary, width: 1.5),
+                                    side: const BorderSide(
+                                      color: AppColors.secondary,
+                                      width: 1.5,
+                                    ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                   ),
-                                  onPressed: () => Navigator.pop(context),
+                                  onPressed: _isLoading
+                                      ? null
+                                      : () => Navigator.pop(context),
                                   child: const Text(
                                     'Cancel',
                                     style: TextStyle(fontSize: 14),
@@ -227,32 +374,23 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
                                     ),
                                     elevation: 0,
                                   ),
-                                  onPressed: () {
-                                    final manufacturer = _manufacturerController.text.trim();
-                                    final modelName = _modelNameController.text.trim();
-                                    final scale = _scaleController.text.trim();
-
-                                    final newItem = DiecastItem(
-                                      manufacturer: manufacturer.isEmpty ? 'Unknown' : manufacturer,
-                                      modelName: modelName.isEmpty ? 'Diecast' : modelName,
-                                      scale: scale.isEmpty ? '1:64' : scale,
-                                      quantity: _quantity,
-                                    );
-
-                                    AppState.addItem(newItem);
-
-                                    Navigator.pushAndRemoveUntil(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => HomePage(username: widget.username),
-                                      ),
-                                      (route) => false,
-                                    );
-                                  },
-                                  child: const Text(
-                                    'Add',
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                                  ),
+                                  onPressed: _isLoading ? null : _handleAdd,
+                                  child: _isLoading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.black,
+                                          ),
+                                        )
+                                      : const Text(
+                                          'Add',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),
@@ -304,6 +442,7 @@ class _AddNewDiecastPageState extends State<AddNewDiecastPage> {
             height: 40,
             child: TextField(
               controller: controller,
+              enabled: !_isLoading,
               style: const TextStyle(color: Colors.black, fontSize: 14),
               decoration: InputDecoration(
                 filled: true,

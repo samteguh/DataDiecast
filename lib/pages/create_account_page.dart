@@ -1,19 +1,81 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/colors.dart';
-import 'home_page.dart';
-import 'create_account_page.dart';
+import 'login_page.dart';
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+class CreateAccountPage extends StatefulWidget {
+  const CreateAccountPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<CreateAccountPage> createState() => _CreateAccountPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _CreateAccountPageState extends State<CreateAccountPage> {
   final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false;
+
+  Future<void> _handleCreateAccount() async {
+    final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    // Validasi input dasar
+    if (username.isEmpty || email.isEmpty || password.isEmpty) {
+      _showMessage('Semua kolom wajib diisi');
+      return;
+    }
+    if (password.length < 6) {
+      _showMessage('Password minimal 6 karakter');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      await Supabase.instance.client.auth.signUp(
+        email: email,
+        password: password,
+        data: {'username': username}, // Simpan username di metadata auth.users
+      );
+
+      if (mounted) {
+        _showMessage('Akun berhasil dibuat! Silakan login ulang.');
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const LoginPage()),
+        );
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        _showMessage(e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        _showMessage('Terjadi kesalahan: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +102,7 @@ class _LoginPageState extends State<LoginPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Login',
+                  'Sign up',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 20,
@@ -51,6 +113,12 @@ class _LoginPageState extends State<LoginPage> {
                 _buildInputField(
                   label: 'Username',
                   controller: _usernameController,
+                  isPassword: false,
+                ),
+                const SizedBox(height: 16),
+                _buildInputField(
+                  label: 'Email',
+                  controller: _emailController,
                   isPassword: false,
                 ),
                 const SizedBox(height: 16),
@@ -72,22 +140,20 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       elevation: 0,
                     ),
-                    onPressed: () {
-                      final username = _usernameController.text.trim().isEmpty
-                          ? 'username'
-                          : _usernameController.text.trim();
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => HomePage(username: username),
-                        ),
-                        (route) => false,
-                      );
-                    },
-                    child: const Text(
-                      'Login',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
+                    onPressed: _isLoading ? null : _handleCreateAccount,
+                    child: _isLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Text(
+                            'Create Account',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -102,14 +168,16 @@ class _LoginPageState extends State<LoginPage> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    onPressed: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (context) => const CreateAccountPage()),
-                      );
-                    },
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(builder: (context) => const LoginPage()),
+                            );
+                          },
                     child: const Text(
-                      'Create Account',
+                      'Login',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),

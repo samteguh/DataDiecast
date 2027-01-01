@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/colors.dart';
 import '../widgets/dock_component.dart';
 import 'home_page.dart';
@@ -25,6 +29,9 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
   late TextEditingController _modelNameController;
   late TextEditingController _scaleController;
   late int _quantity;
+  XFile? _selectedImage;
+  bool _isLoading = false;
+  final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
@@ -52,6 +59,18 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _pickImage() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedImage = picked;
+      });
+    }
   }
 
   Future<bool> _showConfirmDialog({
@@ -105,6 +124,168 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
       },
     );
     return result ?? false;
+  }
+
+  Future<void> _handleUpdate() async {
+    final manufacturer = _manufacturerController.text.trim();
+    final modelName = _modelNameController.text.trim();
+    final scale = _scaleController.text.trim();
+
+    if (manufacturer.isEmpty || modelName.isEmpty || scale.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Manufacturer, Model name, dan Scale wajib diisi'),
+        ),
+      );
+      return;
+    }
+
+    final confirm = await _showConfirmDialog(
+      title: 'Save Changes',
+      message: 'Are you sure you want to save the changes?',
+      confirmText: 'Save',
+      confirmColor: AppColors.primary,
+    );
+    if (!confirm) return;
+
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sesi login habis, silakan login ulang')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      String? fotoUrl = widget.item.fotoUrl;
+
+      // Jika user memilih foto baru, upload dan hapus foto lama (jika ada)
+      if (_selectedImage != null) {
+        // Hapus foto lama dari storage jika ada
+        if (widget.item.fotoUrl != null && widget.item.fotoUrl!.isNotEmpty) {
+          try {
+            final oldPath = _extractStoragePath(widget.item.fotoUrl!);
+            if (oldPath != null) {
+              await Supabase.instance.client.storage
+                  .from('diecast-images')
+                  .remove([oldPath]);
+            }
+          } catch (_) {
+            // Abaikan jika gagal hapus foto lama
+          }
+        }
+
+        final bytes = await _selectedImage!.readAsBytes();
+        final ext = _selectedImage!.path.split('.').last.toLowerCase();
+        final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        await Supabase.instance.client.storage
+            .from('diecast-images')
+            .uploadBinary(path, bytes);
+
+        fotoUrl = Supabase.instance.client.storage
+            .from('diecast-images')
+            .getPublicUrl(path);
+      }
+
+      await Supabase.instance.client.from('diecasts').update({
+        'manufacturer': manufacturer,
+        'model_name': modelName,
+        'scale': scale,
+        'quantity': _quantity,
+        'foto_url': fotoUrl,
+      }).eq('id', widget.item.id);
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } on StorageException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal upload foto: ${e.message}')),
+        );
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menyimpan data: ${e.message}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Terjadi kesalahan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _handleDelete() async {
+    final confirm = await _showConfirmDialog(
+      title: 'Delete Diecast',
+      message: 'Are you sure you want to delete this diecast?',
+      confirmText: 'Delete',
+      confirmColor: AppColors.primary,
+    );
+    if (!confirm) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      // Hapus foto dari storage jika ada
+      if (widget.item.fotoUrl != null && widget.item.fotoUrl!.isNotEmpty) {
+        try {
+          final oldPath = _extractStoragePath(widget.item.fotoUrl!);
+          if (oldPath != null) {
+            await Supabase.instance.client.storage
+                .from('diecast-images')
+                .remove([oldPath]);
+          }
+        } catch (_) {
+          // Abaikan jika gagal hapus foto
+        }
+      }
+
+      await Supabase.instance.client
+          .from('diecasts')
+          .delete()
+          .eq('id', widget.item.id);
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menghapus data: ${e.message}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Terjadi kesalahan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  /// Mengambil path file di dalam bucket dari public URL Supabase
+  /// Contoh URL: https://xxx.supabase.co/storage/v1/object/public/diecast-images/userId/file.jpg
+  String? _extractStoragePath(String publicUrl) {
+    final marker = '/diecast-images/';
+    final index = publicUrl.indexOf(marker);
+    if (index == -1) return null;
+    return publicUrl.substring(index + marker.length);
   }
 
   @override
@@ -174,7 +355,9 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                           controller: _modelNameController,
                         ),
                         const SizedBox(height: 14),
+                        // Bagian Foto (tampilkan foto lama jika ada, atau foto baru yang dipilih)
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             const SizedBox(
                               width: 90,
@@ -184,18 +367,52 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                               ),
                             ),
                             Expanded(
-                              child: Container(
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: Colors.transparent,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: AppColors.secondary, width: 1),
-                                ),
-                                child: const Center(
-                                  child: Text(
-                                    'Coming soon',
-                                    style: TextStyle(color: AppColors.secondary, fontSize: 12),
+                              child: GestureDetector(
+                                onTap: _isLoading ? null : _pickImage,
+                                child: Container(
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: AppColors.secondary,
+                                      width: 1,
+                                    ),
                                   ),
+                                  child: _selectedImage != null
+                                      ? ClipRRect(
+                                          borderRadius: BorderRadius.circular(19),
+                                          child: kIsWeb
+                                              ? Image.network(
+                                                  _selectedImage!.path,
+                                                  fit: BoxFit.cover,
+                                                  width: double.infinity,
+                                                )
+                                              : Image.file(
+                                                  File(_selectedImage!.path),
+                                                  fit: BoxFit.cover,
+                                                  width: double.infinity,
+                                                ),
+                                        )
+                                      : (widget.item.fotoUrl != null &&
+                                              widget.item.fotoUrl!.isNotEmpty)
+                                          ? ClipRRect(
+                                              borderRadius: BorderRadius.circular(19),
+                                              child: Image.network(
+                                                widget.item.fotoUrl!,
+                                                fit: BoxFit.cover,
+                                                width: double.infinity,
+                                              ),
+                                            )
+                                          : const Center(
+                                              child: Text(
+                                                'Choose image (optional)',
+                                                style: TextStyle(
+                                                  color: AppColors.secondary,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
                                 ),
                               ),
                             ),
@@ -228,13 +445,15 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     GestureDetector(
-                                      onTap: () {
-                                        if (_quantity > 1) {
-                                          setState(() {
-                                            _quantity--;
-                                          });
-                                        }
-                                      },
+                                      onTap: _isLoading
+                                          ? null
+                                          : () {
+                                              if (_quantity > 1) {
+                                                setState(() {
+                                                  _quantity--;
+                                                });
+                                              }
+                                            },
                                       child: Icon(
                                         Icons.remove_circle_outline,
                                         color: _quantity > 1
@@ -251,11 +470,13 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                                       ),
                                     ),
                                     GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          _quantity++;
-                                        });
-                                      },
+                                      onTap: _isLoading
+                                          ? null
+                                          : () {
+                                              setState(() {
+                                                _quantity++;
+                                              });
+                                            },
                                       child: const Icon(
                                         Icons.add_circle_outline,
                                         color: Colors.black87,
@@ -277,12 +498,17 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                                 child: OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white,
-                                    side: const BorderSide(color: AppColors.secondary, width: 1.5),
+                                    side: const BorderSide(
+                                      color: AppColors.secondary,
+                                      width: 1.5,
+                                    ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                   ),
-                                  onPressed: () => Navigator.pop(context),
+                                  onPressed: _isLoading
+                                      ? null
+                                      : () => Navigator.pop(context),
                                   child: const Text(
                                     'Cancel',
                                     style: TextStyle(fontSize: 14),
@@ -303,33 +529,23 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                                     ),
                                     elevation: 0,
                                   ),
-                                  onPressed: () async {
-                                    final confirm = await _showConfirmDialog(
-                                      title: 'Save Changes',
-                                      message: 'Are you sure you want to save the changes?',
-                                      confirmText: 'Save',
-                                      confirmColor: AppColors.primary,
-                                    );
-                                    if (!confirm) return;
-
-                                    final updated = DiecastItem(
-                                      manufacturer: _manufacturerController.text.trim().isEmpty
-                                          ? 'Unknown'
-                                          : _manufacturerController.text.trim(),
-                                      modelName: _modelNameController.text.trim().isEmpty
-                                          ? 'Diecast'
-                                          : _modelNameController.text.trim(),
-                                      scale: _scaleController.text.trim().isEmpty
-                                          ? '1:64'
-                                          : _scaleController.text.trim(),
-                                      quantity: _quantity,
-                                    );
-                                    Navigator.pop(context, {'action': 'save', 'item': updated});
-                                  },
-                                  child: const Text(
-                                    'Save',
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                                  ),
+                                  onPressed: _isLoading ? null : _handleUpdate,
+                                  child: _isLoading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.black,
+                                          ),
+                                        )
+                                      : const Text(
+                                          'Save',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),
@@ -348,17 +564,7 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
                               ),
                               elevation: 0,
                             ),
-                            onPressed: () async {
-                              final confirm = await _showConfirmDialog(
-                                title: 'Delete Diecast',
-                                message: 'Are you sure you want to delete this diecast?',
-                                confirmText: 'Delete',
-                                confirmColor: AppColors.primary,
-                              );
-                              if (!confirm) return;
-
-                              Navigator.pop(context, {'action': 'delete'});
-                            },
+                            onPressed: _isLoading ? null : _handleDelete,
                             child: const Text(
                               'Delete',
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -409,6 +615,7 @@ class _EditDiecastPageState extends State<EditDiecastPage> {
             height: 40,
             child: TextField(
               controller: controller,
+              enabled: !_isLoading,
               style: const TextStyle(color: Colors.black, fontSize: 14),
               decoration: InputDecoration(
                 filled: true,

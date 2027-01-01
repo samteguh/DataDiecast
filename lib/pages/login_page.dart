@@ -1,20 +1,91 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/colors.dart';
-import 'welcome_page.dart';
-import 'login_page.dart';
+import 'home_page.dart';
+import 'create_account_page.dart';
 
-class CreateAccountPage extends StatefulWidget {
-  const CreateAccountPage({super.key});
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
 
   @override
-  State<CreateAccountPage> createState() => _CreateAccountPageState();
+  State<LoginPage> createState() => _LoginPageState();
 }
 
-class _CreateAccountPageState extends State<CreateAccountPage> {
+class _LoginPageState extends State<LoginPage> {
   final TextEditingController _usernameController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false;
+
+  Future<void> _handleLogin() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+
+    if (username.isEmpty || password.isEmpty) {
+      _showMessage('Username dan password wajib diisi');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      // 1. Cari email berdasarkan username di tabel profiles
+      final profile = await Supabase.instance.client
+          .from('profiles')
+          .select('email')
+          .eq('username', username)
+          .maybeSingle();
+
+      if (profile == null || profile['email'] == null) {
+        _showMessage('Username tidak ditemukan');
+        return;
+      }
+
+      final email = profile['email'] as String;
+
+      // 2. Login ke Supabase Auth pakai email + password
+      await Supabase.instance.client.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+
+      // 3. Navigasi ke HomePage
+      if (mounted) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (context) => HomePage(username: username),
+          ),
+          (route) => false,
+        );
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        _showMessage(e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        _showMessage('Terjadi kesalahan: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +112,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Sign up',
+                  'Login',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 20,
@@ -52,12 +123,6 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
                 _buildInputField(
                   label: 'Username',
                   controller: _usernameController,
-                  isPassword: false,
-                ),
-                const SizedBox(height: 16),
-                _buildInputField(
-                  label: 'Email',
-                  controller: _emailController,
                   isPassword: false,
                 ),
                 const SizedBox(height: 16),
@@ -79,18 +144,20 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
                       ),
                       elevation: 0,
                     ),
-                    onPressed: () {
-                      // Kembali ke Welcome Page
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (context) => const WelcomePage()),
-                        (route) => false,
-                      );
-                    },
-                    child: const Text(
-                      'Create Account',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
+                    onPressed: _isLoading ? null : _handleLogin,
+                    child: _isLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Text(
+                            'Login',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -105,14 +172,16 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    onPressed: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (context) => const LoginPage()),
-                      );
-                    },
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(builder: (context) => const CreateAccountPage()),
+                            );
+                          },
                     child: const Text(
-                      'Login',
+                      'Create Account',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),

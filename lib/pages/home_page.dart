@@ -1,23 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/colors.dart';
-import '../utils/app_state.dart';
 import '../widgets/dock_component.dart';
 import 'add_new_diecast_page.dart';
 import 'edit_diecast_page.dart';
 import 'profile_page.dart';
 
 class DiecastItem {
+  final int id; // ID dari database Supabase
   final String manufacturer;
   final String modelName;
   final String scale;
   final int quantity;
+  final String? fotoUrl;
 
   DiecastItem({
+    required this.id,
     required this.manufacturer,
     required this.modelName,
     required this.scale,
     required this.quantity,
+    this.fotoUrl,
   });
+
+  factory DiecastItem.fromMap(Map<String, dynamic> map) {
+    return DiecastItem(
+      id: map['id'] as int,
+      manufacturer: map['manufacturer'] ?? '',
+      modelName: map['model_name'] ?? '',
+      scale: map['scale'] ?? '',
+      quantity: (map['quantity'] ?? 1) as int,
+      fotoUrl: map['foto_url'] as String?,
+    );
+  }
 }
 
 class HomePage extends StatefulWidget {
@@ -33,65 +48,78 @@ class _HomePageState extends State<HomePage> {
   String? _selectedFilterScale;
   late String _currentUsername;
 
-  List<DiecastItem> get _items => AppState.itemsNotifier.value;
+  List<DiecastItem> _items = [];
+  bool _isLoading = true;
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
     _currentUsername = widget.username;
-    AppState.itemsNotifier.addListener(_onItemsChanged);
+    _fetchDiecasts();
   }
 
-  void _onItemsChanged() {
-    if (!mounted) return;
-    // Pastikan filter masih valid setelah data berubah
-    if (_selectedFilterManufacturer != null &&
-        _selectedFilterManufacturer!.isNotEmpty &&
-        !_manufacturerList.contains(_selectedFilterManufacturer)) {
-      _selectedFilterManufacturer = null;
-    }
-    if (_selectedFilterScale != null &&
-        _selectedFilterScale!.isNotEmpty &&
-        !_scaleList.contains(_selectedFilterScale)) {
-      _selectedFilterScale = null;
-    }
-    setState(() {});
-  }
+  Future<void> _fetchDiecasts() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-  @override
-  void dispose() {
-    AppState.itemsNotifier.removeListener(_onItemsChanged);
-    super.dispose();
+    try {
+      final data = await Supabase.instance.client
+          .from('diecasts')
+          .select()
+          .order('created_at', ascending: false);
+
+      final fetchedItems = (data as List)
+          .map((row) => DiecastItem.fromMap(row as Map<String, dynamic>))
+          .toList();
+
+      if (mounted) {
+        setState(() {
+          _items = fetchedItems;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Gagal mengambil data: $e';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _goToAddDiecast() async {
-    // AddNewDiecastPage sekarang menyimpan ke AppState dan langsung ke HomePage
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => AddNewDiecastPage(username: _currentUsername),
       ),
     );
+    // Setelah kembali dari halaman tambah, refresh data dari database
+    _fetchDiecasts();
   }
 
   Future<void> _goToEditDiecast(int index) async {
-    final result = await Navigator.push<Map<String, dynamic>>(
+    final item = _items[index];
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => EditDiecastPage(
-          item: _items[index],
+          item: item,
           index: index,
           username: _currentUsername,
         ),
       ),
     );
-    if (result != null) {
-      if (result['action'] == 'save') {
-        AppState.updateItem(index, result['item'] as DiecastItem);
-      } else if (result['action'] == 'delete') {
-        AppState.deleteItem(index);
-      }
-    }
+    // Setelah kembali dari halaman edit/delete, refresh data dari database
+    _fetchDiecasts();
   }
 
   Future<void> _goToProfile() async {
@@ -271,17 +299,26 @@ class _HomePageState extends State<HomePage> {
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20.0),
-              child: Center(
-                child: Text(
-                  'DataDiecast',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
+            // Header disamakan dengan halaman Add/Edit/Profile
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
+              child: Row(
+                children: [
+                  const SizedBox(width: 20), // penyeimbang kiri (pengganti tombol back)
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'DataDiecast',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 20), // penyeimbang kanan
+                ],
               ),
             ),
             Padding(
@@ -313,106 +350,136 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 16),
             Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            isInventoryEmpty
-                                ? 'Your inventory is empty'
-                                : 'No diecast matches the filter',
-                            style: const TextStyle(
-                              color: AppColors.secondary,
-                              fontSize: 16,
-                            ),
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _errorMessage != null
+                      ? Center(
+                          child: Text(
+                            _errorMessage!,
+                            style: const TextStyle(color: Colors.redAccent),
                           ),
-                          if (isInventoryEmpty) ...[
-                            const SizedBox(height: 8),
-                            TextButton(
-                              onPressed: _goToAddDiecast,
-                              child: const Text(
-                                'Add new diecast?',
-                                style: TextStyle(
-                                  color: AppColors.secondary,
-                                  fontSize: 14,
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final item = filtered[index];
-                        final originalIndex = _items.indexOf(item);
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 70,
-                                height: 70,
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondary,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${item.manufacturer} ${item.modelName}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                        )
+                      : filtered.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    isInventoryEmpty
+                                        ? 'Your inventory is empty'
+                                        : 'No diecast matches the filter',
+                                    style: const TextStyle(
+                                      color: AppColors.secondary,
+                                      fontSize: 16,
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Scale: ${item.scale}',
-                                      style: const TextStyle(
-                                        color: AppColors.secondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Quantity: ${item.quantity}',
-                                      style: const TextStyle(
-                                        color: AppColors.secondary,
-                                        fontSize: 12,
+                                  ),
+                                  if (isInventoryEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      onPressed: _goToAddDiecast,
+                                      child: const Text(
+                                        'Add new diecast?',
+                                        style: TextStyle(
+                                          color: AppColors.secondary,
+                                          fontSize: 14,
+                                          decoration: TextDecoration.underline,
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ),
+                                ],
                               ),
-                              GestureDetector(
-                                onTap: () => _goToEditDiecast(originalIndex),
-                                child: const Icon(
-                                  Icons.edit_outlined,
-                                  color: AppColors.secondary,
-                                  size: 18,
-                                ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: _fetchDiecasts,
+                              child: ListView.builder(
+                                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final item = filtered[index];
+                                  final originalIndex = _items.indexOf(item);
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 16),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surface,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        // Thumbnail foto diecast
+                                        Container(
+                                          width: 70,
+                                          height: 70,
+                                          decoration: BoxDecoration(
+                                            color: AppColors.secondary,
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: item.fotoUrl != null &&
+                                                  item.fotoUrl!.isNotEmpty
+                                              ? ClipRRect(
+                                                  borderRadius: BorderRadius.circular(12),
+                                                  child: Image.network(
+                                                    item.fotoUrl!,
+                                                    fit: BoxFit.cover,
+                                                    width: 70,
+                                                    height: 70,
+                                                    errorBuilder: (_, __, ___) =>
+                                                        const Icon(
+                                                      Icons.broken_image,
+                                                      color: Colors.black54,
+                                                    ),
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${item.manufacturer} ${item.modelName}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                'Scale: ${item.scale}',
+                                                style: const TextStyle(
+                                                  color: AppColors.secondary,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Quantity: ${item.quantity}',
+                                                style: const TextStyle(
+                                                  color: AppColors.secondary,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        GestureDetector(
+                                          onTap: () => _goToEditDiecast(originalIndex),
+                                          child: const Icon(
+                                            Icons.edit_outlined,
+                                            color: AppColors.secondary,
+                                            size: 18,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
                               ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                            ),
             ),
           ],
         ),
@@ -424,6 +491,7 @@ class _HomePageState extends State<HomePage> {
             _selectedFilterManufacturer = null;
             _selectedFilterScale = null;
           });
+          _fetchDiecasts();
         },
         onTapAdd: _goToAddDiecast,
         onTapProfile: _goToProfile,
