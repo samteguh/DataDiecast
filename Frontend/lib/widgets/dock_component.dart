@@ -24,31 +24,25 @@ class DockComponent extends StatelessWidget {
         children: [
           Expanded(
             child: _buildDockItem(
-              index: 0,
               icon: Icons.home_outlined,
               isSelected: variant == 0,
               onTap: onTapHome,
-              alignment: Alignment.centerLeft,
               clipPosition: 'left',
             ),
           ),
           Expanded(
             child: _buildDockItem(
-              index: 1,
               icon: Icons.add_circle_outline,
               isSelected: variant == 1,
               onTap: onTapAdd,
-              alignment: Alignment.center,
               clipPosition: 'center',
             ),
           ),
           Expanded(
             child: _buildDockItem(
-              index: 2,
               icon: Icons.person_outline,
               isSelected: variant == 2,
               onTap: onTapProfile,
-              alignment: Alignment.centerRight,
               clipPosition: 'right',
             ),
           ),
@@ -58,11 +52,9 @@ class DockComponent extends StatelessWidget {
   }
 
   Widget _buildDockItem({
-    required int index,
     required IconData icon,
     required bool isSelected,
     required VoidCallback onTap,
-    required Alignment alignment,
     required String clipPosition,
   }) {
     return GestureDetector(
@@ -70,7 +62,7 @@ class DockComponent extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: Container(
         height: 70,
-        alignment: alignment,
+        alignment: Alignment.center,
         child: isSelected
             ? ClipPath(
                 clipper: _DockClipper(position: clipPosition),
@@ -78,11 +70,7 @@ class DockComponent extends StatelessWidget {
                   width: 130,
                   height: 60,
                   color: AppColors.primary,
-                  alignment: alignment,
-                  padding: EdgeInsets.only(
-                    left: clipPosition == 'left' ? 24.0 : 0,
-                    right: clipPosition == 'right' ? 24.0 : 0,
-                  ),
+                  alignment: Alignment.center,
                   child: Icon(
                     icon,
                     color: Colors.white,
