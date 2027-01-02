@@ -3,6 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'utils/colors.dart';
 import 'pages/welcome_page.dart';
+import 'pages/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +23,8 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = Supabase.instance.client.auth.currentSession;
+    
     return MaterialApp(
       title: 'DataDiecast',
       debugShowCheckedModeBanner: false,
@@ -39,7 +42,11 @@ class MyApp extends StatelessWidget {
           },
         ),
       ),
-      home: const WelcomePage(),
+      home: session == null
+          ? const WelcomePage()
+          : HomePage(
+          username: session.user.userMetadata?['username'] as String? ?? 'username',
+          ),
     );
   }
 }
